@@ -1,0 +1,937 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 塔罗灰烬占卜 (国内加速修复版)</title>
+    
+    <!-- 引入样式 -->
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #050505; font-family: "Microsoft YaHei", sans-serif; }
+        #canvas-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; }
+        .input_video { display: none; position: absolute; top: 0; right: 0; width: 320px; z-index: 0; opacity: 0.5; }
+
+        /* UI 层 */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        #hud {
+            padding: 20px;
+            color: rgba(255, 255, 255, 0.9);
+            text-shadow: 0 0 5px #000;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.9), transparent);
+        }
+
+        .status-box {
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 215, 0, 0.3);
+            padding: 12px 20px;
+            display: inline-block;
+            border-radius: 8px;
+        }
+
+        #gesture-indicator {
+            font-size: 1.2em;
+            font-weight: bold;
+            color: #00ffcc;
+        }
+
+        /* 纯净历史记录栏 */
+        #history-panel {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 80px; 
+            height: 100vh;
+            overflow: hidden; 
+            background: transparent;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding-top: 20px;
+            gap: 15px;
+            z-index: 20; 
+        }
+
+        .history-item {
+            width: 50px;
+            height: 87px;
+            background-color: #111;
+            background-size: cover;
+            background-position: center;
+            border: 1px solid rgba(255, 215, 0, 0.6);
+            border-radius: 4px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.8);
+            flex-shrink: 0;
+            animation: slideIn 0.5s ease-out;
+        }
+
+        @keyframes slideIn {
+            from { transform: translateX(100px); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+        /* 结果展示 */
+        #result-overlay {
+            position: absolute; top: 55%; left: 50%;
+            transform: translate(-50%, -50%); text-align: center;
+            opacity: 0; transition: opacity 0.5s;
+            pointer-events: none; width: 90%; z-index: 20;
+        }
+        .big-title {
+            font-size: 3em; color: white; text-shadow: 0 0 20px gold; margin: 0;
+            background: rgba(0,0,0,0.7); padding: 10px 20px; border-radius: 10px;
+            display: inline-block; border: 1px solid rgba(255, 215, 0, 0.5);
+        }
+        .sub-title {
+            font-size: 1.3em; color: #eee; background: rgba(0,0,0,0.85);
+            padding: 10px 20px; border-radius: 4px; margin-top: 15px;
+            display: inline-block; box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+        }
+
+        /* 加载页 */
+        #loading {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #050505; display: flex; align-items: center; justify-content: center;
+            color: gold; z-index: 100; flex-direction: column; transition: opacity 0.5s;
+        }
+        #progress-container {
+            width: 300px; height: 6px; background: #222; border-radius: 3px; 
+            margin-top: 20px; overflow: hidden; border: 1px solid #444;
+        }
+        #progress-bar {
+            width: 0%; height: 100%; background: linear-gradient(90deg, #ffd700, #ff8800);
+            transition: width 0.1s linear;
+        }
+        #loading-text { margin-top: 10px; font-size: 0.9em; color: #888; }
+
+        /* 光标 */
+        #cursor {
+            position: absolute; width: 20px; height: 20px;
+            border: 2px solid cyan; border-radius: 50%;
+            transform: translate(-50%, -50%); pointer-events: none;
+            transition: border-color 0.2s; z-index: 30; box-shadow: 0 0 10px cyan;
+        }
+        .cursor-active { border-color: gold !important; background: rgba(255, 215, 0, 0.3); }
+        .cursor-lock { border-color: red !important; width: 12px !important; height: 12px !important; }
+        .cursor-hover { border-color: #00ff00 !important; border-width: 3px; }
+
+        /* 滚动指示条 */
+        #scroll-guide {
+            position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%);
+            width: 200px; height: 10px; background: rgba(255,255,255,0.2);
+            border-radius: 5px;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #scroll-marker {
+            width: 20px; height: 20px; background: gold; border-radius: 50%;
+            position: absolute; left: 50%; transform: translateX(-50%);
+            transition: left 0.1s;
+            box-shadow: 0 0 10px gold;
+        }
+        .scroll-text {
+            position: absolute; top: -25px; width: 300px; text-align: center;
+            color: #aaa; font-size: 0.8em;
+        }
+
+        /* 深度计 (垂直) */
+        #depth-gauge-container {
+            position: absolute; right: 100px; top: 50%; transform: translateY(-50%);
+            height: 300px; width: 20px; background: rgba(0,0,0,0.5);
+            border: 1px solid #555; border-radius: 10px;
+            display: flex; flex-direction: column-reverse; overflow: hidden;
+        }
+        #depth-bar { width: 100%; height: 0%; background: linear-gradient(to top, #00ffff, #00ff00, #ff0000); transition: height 0.1s; }
+        .depth-line { position: absolute; width: 100%; height: 2px; left: 0; background: rgba(255,255,255,0.8); z-index: 2; }
+        .depth-label { position: absolute; right: 130px; top: 50%; color: #aaa; font-size: 0.8em; transform: translateY(-50%); text-align: right; width: 100px; }
+        #depth-cursor { position: absolute; right: 95px; width: 0; height: 0; border-top: 8px solid transparent; border-bottom: 8px solid transparent; border-left: 10px solid white; transition: top 0.1s; }
+    </style>
+
+    <!-- 
+      === 核心库替换说明 (国内优化 - 修复版) ===
+      MediaPipe -> 使用 jsd.cdn.zzko.cn (jsDelivr 国内镜像)
+      Three.js & Tween.js -> 使用 cdn.staticfile.net
+    -->
+    <script src="https://jsd.cdn.zzko.cn/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://jsd.cdn.zzko.cn/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://jsd.cdn.zzko.cn/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://jsd.cdn.zzko.cn/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.staticfile.net/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.staticfile.net/tween.js/18.6.4/tween.umd.js"></script>
+</head>
+<body>
+
+    <div id="loading">
+        <h2>🔮 命运之轮·国内加速版</h2>
+        <div id="progress-container">
+            <div id="progress-bar"></div>
+        </div>
+        <div id="loading-text">正在从云端召唤神秘力量...</div>
+    </div>
+
+    <video class="input_video"></video>
+
+    <div id="ui-layer">
+        <div id="hud">
+            <div class="status-box">
+                状态: <span id="game-state">初始化</span><br>
+                手势: <span id="gesture-indicator">--</span>
+            </div>
+            <div style="margin-top:10px; font-size: 0.85em; opacity: 0.9; line-height: 1.6;">
+                🖐 <b>微距推拉</b>: 前推=左滚 / 后拉=右滚 (小范围即可)<br>
+                ☝ <b>食指指向</b>: 悬停查看 & 刹车定位<br>
+                👌 <b>捏合手指</b>: 抓取卡牌<br>
+                ✨ <b>边界反馈</b>: 撞墙后平滑拉伸<br>
+                🖐 <b>张开手掌</b>: 确认结果并化灰
+            </div>
+        </div>
+        
+        <div id="result-overlay">
+            <h1 class="big-title" id="res-name"></h1><br>
+            <div class="sub-title" id="res-meaning"></div>
+        </div>
+
+        <div id="scroll-guide">
+            <div class="scroll-text">◀ 后拉(右滚) &nbsp; | &nbsp; 前推(左滚) ▶</div>
+            <div id="scroll-marker"></div>
+        </div>
+
+        <div id="depth-gauge-container">
+            <div id="depth-bar"></div>
+            <div class="depth-line" id="line-min" style="bottom: 0;"></div>
+            <div class="depth-line" id="line-max" style="bottom: 0;"></div>
+        </div>
+        <div id="depth-cursor"></div>
+        <div class="depth-label">手掌距离</div>
+
+        <div id="history-panel"></div>
+    </div>
+
+    <div id="cursor"></div>
+    <div id="canvas-container"></div>
+
+    <script>
+        // --- 1. 数据与配置 ---
+        // 腾讯云 COS 资源，国内访问极快，保持不变
+        const BASE_URL = "https://amelie-225-1393777280.cos.ap-beijing.myqcloud.com/";
+        const CARD_BACK_URL = "https://amelie-225-1393777280.cos.ap-beijing.myqcloud.com/Waite%E2%80%93Smith_Tarot_Roses_and_Lilies_cropped.jpg";
+
+        let TAROT_DECK = [];
+        const textureCache = new Map();
+
+        const CONFIG = {
+            cardWidth: 4,
+            cardHeight: 7,
+            cardGap: 1.5,
+            cardRadius: 0.3,
+            cameraZ: 20,
+            
+            scrollFriction: 0.88, // 加大阻尼，停车更稳
+            scrollSpeedMulti: 6.0, 
+            
+            // 深度阈值微调：加大中间死区，防止误触抖动
+            depthNeutralMin: 0.17, 
+            depthNeutralMax: 0.19, 
+            
+            // 极强平滑，抗抖动
+            depthSmoothing: 0.03 
+        };
+
+        const GAME_STATE = {
+            LOADING: -1,
+            SCROLLING: 0, 
+            SELECTED: 1, 
+            ASHING: 2     
+        };
+
+        let scene, camera, renderer, raycaster, textureLoader;
+        let mouse = new THREE.Vector2();
+        let clock = new THREE.Clock();
+        
+        let currentState = GAME_STATE.LOADING;
+        let gesture = "NONE";
+        let handLandmarks = null;
+        let handDepth = 0; 
+        let smoothDepth = 0; 
+        let isAnimating = false; 
+        
+        let deckGroup;
+        let allCardMeshes = [];
+        let hoveredCard = null; 
+        let selectedCard = null; 
+        
+        let scrollVelocity = 0;
+        let visualStretch = 0; // 独立的视觉拉伸变量
+        let backMaterial, sideMaterial, emptyFrontMaterial;
+        let isMouseMode = false;
+        let isMouseDown = false;
+
+        // --- 2. 初始化流程 (牌库生成) ---
+        function initDeckData() {
+            TAROT_DECK = [];
+            const majorArcana = [
+                { id: 0, name: "The Fool", file: "RWS_Tarot_00_Fool.jpg", cn: "愚人", up: "正位：新的开始，冒险，天真", rev: "逆位：鲁莽，轻率，风险" },
+                { id: 1, name: "The Magician", file: "RWS_Tarot_01_Magician.jpg", cn: "魔术师", up: "正位：创造力，技能，显化", rev: "逆位：欺骗，才能未发挥，混乱" },
+                { id: 2, name: "The High Priestess", file: "RWS_Tarot_02_High_Priestess.jpg", cn: "女祭司", up: "正位：直觉，神秘，潜意识", rev: "逆位：压抑情感，秘密被揭露" },
+                { id: 3, name: "The Empress", file: "RWS_Tarot_03_Empress.jpg", cn: "皇后", up: "正位：丰饶，母性，自然", rev: "逆位：依赖，创造力受阻，空虚" },
+                { id: 4, name: "The Emperor", file: "RWS_Tarot_04_Emperor.jpg", cn: "皇帝", up: "正位：权威，结构，控制", rev: "逆位：暴政，僵化，冷酷" },
+                { id: 5, name: "The Hierophant", file: "RWS_Tarot_05_Hierophant.jpg", cn: "教皇", up: "正位：传统，信仰，教育", rev: "逆位：挑战传统，盲从，叛逆" },
+                { id: 6, name: "The Lovers", file: "RWS_Tarot_06_Lovers.jpg", cn: "恋人", up: "正位：爱，和谐，选择", rev: "逆位：不和谐，分离，失衡" },
+                { id: 7, name: "The Chariot", file: "RWS_Tarot_07_Chariot.jpg", cn: "战车", up: "正位：胜利，意志，自律", rev: "逆位：失控，失败，攻击性" },
+                { id: 8, name: "Strength", file: "RWS_Tarot_08_Strength.jpg", cn: "力量", up: "正位：力量，勇气，耐心", rev: "逆位：软弱，自我怀疑" },
+                { id: 9, name: "The Hermit", file: "RWS_Tarot_09_Hermit.jpg", cn: "隐士", up: "正位：内省，孤独，指引", rev: "逆位：孤立，迷失，拒绝建议" },
+                { id: 10, name: "Wheel of Fortune", file: "RWS_Tarot_10_Wheel_of_Fortune.jpg", cn: "命运之轮", up: "正位：命运，转折点，好运", rev: "逆位：厄运，阻力，失控" },
+                { id: 11, name: "Justice", file: "RWS_Tarot_11_Justice.jpg", cn: "正义", up: "正位：公正，真相，因果", rev: "逆位：不公，偏见，不诚实" },
+                { id: 12, name: "The Hanged Man", file: "RWS_Tarot_12_Hanged_Man.jpg", cn: "倒吊人", up: "正位：牺牲，放下，新视角", rev: "逆位：无谓的牺牲，停滞，自私" },
+                { id: 13, name: "Death", file: "RWS_Tarot_13_Death.jpg", cn: "死神", up: "正位：结束，转变，新生", rev: "逆位：抗拒改变，停滞" },
+                { id: 14, name: "Temperance", file: "RWS_Tarot_14_Temperance.jpg", cn: "节制", up: "正位：平衡，耐心，适度", rev: "逆位：失衡，过度，急躁" },
+                { id: 15, name: "The Devil", file: "RWS_Tarot_15_Devil.jpg", cn: "恶魔", up: "正位：束缚，物质主义，诱惑", rev: "逆位：挣脱束缚，重获自由" },
+                { id: 16, name: "The Tower", file: "RWS_Tarot_16_Tower.jpg", cn: "高塔", up: "正位：突变，灾难，觉醒", rev: "逆位：避免灾难，恐惧改变" },
+                { id: 17, name: "The Star", file: "RWS_Tarot_17_Star.jpg", cn: "星星", up: "正位：希望，灵感，宁静", rev: "逆位：失望，绝望，沮丧" },
+                { id: 18, name: "The Moon", file: "RWS_Tarot_18_Moon.jpg", cn: "月亮", up: "正位：幻觉，恐惧，潜意识", rev: "逆位：困惑消除，揭示真相" },
+                { id: 19, name: "The Sun", file: "RWS_Tarot_19_Sun.jpg", cn: "太阳", up: "正位：快乐，成功，活力", rev: "逆位：暂时的消沉，悲伤" },
+                { id: 20, name: "Judgement", file: "RWS_Tarot_20_Judgement.jpg", cn: "审判", up: "正位：觉醒，重生，感召", rev: "逆位：自我怀疑，拒绝感召" },
+                { id: 21, name: "The World", file: "RWS_Tarot_21_World.jpg", cn: "世界", up: "正位：圆满，成就，旅行", rev: "逆位：未完成，缺乏闭环" }
+            ];
+            TAROT_DECK.push(...majorArcana.map(c => ({ ...c, img: BASE_URL + c.file, type: 'major' })));
+
+            const suits = [
+                { name: "Cups", cn: "圣杯", prefix: "Cups", ext: ".jpg" },
+                { name: "Pentacles", cn: "星币", prefix: "Pents", ext: ".jpg" },
+                { name: "Swords", cn: "宝剑", prefix: "Swords", ext: ".jpg" },
+                { name: "Wands", cn: "权杖", prefix: "RWS1909_-_Wands_", ext: ".jpeg" }
+            ];
+            const ranks = [
+                { val: "01", name: "Ace", cn: "王牌" },
+                { val: "02", name: "Two", cn: "2" }, { val: "03", name: "Three", cn: "3" },
+                { val: "04", name: "Four", cn: "4" }, { val: "05", name: "Five", cn: "5" },
+                { val: "06", name: "Six", cn: "6" }, { val: "07", name: "Seven", cn: "7" },
+                { val: "08", name: "Eight", cn: "8" }, { val: "09", name: "Nine", cn: "9" },
+                { val: "10", name: "Ten", cn: "10" }, { val: "11", name: "Page", cn: "侍从" },
+                { val: "12", name: "Knight", cn: "骑士" }, { val: "13", name: "Queen", cn: "王后" },
+                { val: "14", name: "King", cn: "国王" }
+            ];
+
+            let idCounter = 22;
+            suits.forEach(suit => {
+                ranks.forEach(rank => {
+                    TAROT_DECK.push({
+                        id: idCounter++,
+                        name: `${rank.name} of ${suit.name}`,
+                        cn: `${suit.cn}${rank.cn}`,
+                        img: `${BASE_URL}${suit.prefix}${rank.val}${suit.ext}`,
+                        up: `正位：${suit.cn}能量的流动与机遇`,
+                        rev: `逆位：${suit.cn}能量的受阻或失衡`,
+                        type: 'minor'
+                    });
+                });
+            });
+
+            // Fisher-Yates 洗牌
+            for (let i = TAROT_DECK.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [TAROT_DECK[i], TAROT_DECK[j]] = [TAROT_DECK[j], TAROT_DECK[i]];
+            }
+        }
+
+        // 2. 初始化 UI
+        function initUI() {
+            const range = 0.3;
+            const minPct = (CONFIG.depthNeutralMin / range) * 100;
+            const maxPct = (CONFIG.depthNeutralMax / range) * 100;
+            document.getElementById('line-min').style.bottom = minPct + '%';
+            document.getElementById('line-max').style.bottom = maxPct + '%';
+        }
+
+        function preloadResources() {
+            const manager = new THREE.LoadingManager();
+            const loader = new THREE.TextureLoader(manager);
+            loader.setCrossOrigin('anonymous');
+
+            const progressBar = document.getElementById('progress-bar');
+            const progressText = document.getElementById('loading-text');
+
+            manager.onProgress = function (url, itemsLoaded, itemsTotal) {
+                const pct = (itemsLoaded / itemsTotal) * 100;
+                progressBar.style.width = pct + '%';
+                progressText.innerText = `正在唤醒古老的灵魂 (${itemsLoaded}/${itemsTotal})`;
+            };
+
+            manager.onLoad = function () {
+                const loadingScreen = document.getElementById('loading');
+                loadingScreen.style.opacity = 0;
+                setTimeout(() => {
+                    loadingScreen.style.display = 'none';
+                    currentState = GAME_STATE.SCROLLING;
+                    initMediaPipe(); 
+                    createFullDeck(); 
+                    animate();
+                }, 500);
+            };
+
+            loader.load(CARD_BACK_URL, (tex) => {
+                tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+                backMaterial.map = tex;
+                backMaterial.needsUpdate = true;
+            });
+
+            TAROT_DECK.forEach(card => {
+                loader.load(card.img, (tex) => {
+                    tex.colorSpace = THREE.SRGBColorSpace; 
+                    tex.anisotropy = 4; 
+                    textureCache.set(card.id, tex);
+                });
+            });
+        }
+
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050505);
+            scene.fog = new THREE.Fog(0x050505, 15, 50);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 0, CONFIG.cameraZ);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.shadowMap.enabled = true;
+            container.appendChild(renderer.domElement);
+
+            const ambient = new THREE.AmbientLight(0x666666, 1.2);
+            scene.add(ambient);
+            const spot = new THREE.SpotLight(0xffd700, 1.2);
+            spot.position.set(0, 10, 20);
+            scene.add(spot);
+            const point = new THREE.PointLight(0x0088ff, 0.8, 50);
+            point.position.set(-10, 5, 5);
+            scene.add(point);
+
+            raycaster = new THREE.Raycaster();
+            textureLoader = new THREE.TextureLoader();
+            textureLoader.setCrossOrigin('anonymous');
+
+            initMaterials();
+            
+            window.addEventListener('resize', onWindowResize, false);
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mousedown', onMouseDown);
+            document.addEventListener('mouseup', onMouseUp);
+        }
+
+        function initMaterials() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 896;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#0a0a2a'; ctx.fillRect(0, 0, 512, 896);
+            ctx.strokeStyle = '#c0a062'; ctx.lineWidth = 8; ctx.strokeRect(20, 20, 472, 856);
+            ctx.beginPath(); ctx.arc(256, 448, 100, 0, Math.PI * 2); ctx.stroke();
+            const fallbackTex = new THREE.CanvasTexture(canvas);
+            
+            backMaterial = new THREE.MeshStandardMaterial({ map: fallbackTex, roughness: 0.6 });
+            sideMaterial = new THREE.MeshStandardMaterial({ color: 0x111111 });
+            emptyFrontMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff }); 
+        }
+
+        function createRoundedCardGeometry(width, height, radius) {
+            const shape = new THREE.Shape();
+            const x = -width / 2;
+            const y = -height / 2;
+            shape.moveTo(x, y + radius);
+            shape.lineTo(x, y + height - radius);
+            shape.quadraticCurveTo(x, y + height, x + radius, y + height);
+            shape.lineTo(x + width - radius, y + height);
+            shape.quadraticCurveTo(x + width, y + height, x + width, y + height - radius);
+            shape.lineTo(x + width, y + radius);
+            shape.quadraticCurveTo(x + width, y, x + width - radius, y);
+            shape.lineTo(x + radius, y);
+            shape.quadraticCurveTo(x, y, x, y + radius);
+
+            const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.05, bevelEnabled: false, curveSegments: 6 });
+            geometry.center(); 
+            
+            const pos = geometry.attributes.position;
+            const uv = geometry.attributes.uv;
+            for (let i = 0; i < pos.count; i++) {
+                const px = pos.getX(i);
+                const py = pos.getY(i);
+                const u = (px + width/2) / width;
+                const v = (py + height/2) / height;
+                uv.setXY(i, u, v);
+            }
+            return geometry;
+        }
+
+        function createFullDeck() {
+            deckGroup = new THREE.Group();
+            const totalWidth = (CONFIG.cardWidth + CONFIG.cardGap) * TAROT_DECK.length;
+            const startX = -totalWidth / 2;
+            const geometry = createRoundedCardGeometry(CONFIG.cardWidth, CONFIG.cardHeight, CONFIG.cardRadius);
+
+            TAROT_DECK.forEach((data, i) => {
+                const materials = [
+                    emptyFrontMaterial.clone(), // 0: Front
+                    backMaterial,               // 1: Back
+                    sideMaterial                // 2: Side
+                ];
+                
+                const mesh = new THREE.Mesh(geometry, materials);
+                mesh.position.set(startX + i * (CONFIG.cardWidth + CONFIG.cardGap), 0, 0);
+                mesh.rotation.y = Math.PI; 
+                
+                mesh.userData = { 
+                    id: data.id, 
+                    data: data, 
+                    isReversed: false,
+                    readyToAsh: false,
+                    isTextureLoaded: false,
+                };
+                deckGroup.add(mesh);
+                allCardMeshes.push(mesh);
+            });
+            scene.add(deckGroup);
+        }
+
+        function initMediaPipe() {
+            // 增加简单的错误检查
+            if (typeof Hands === 'undefined') {
+                alert("AI 模型库加载失败 (Network Error)。\n请检查网络连接，或尝试刷新页面。\n\n您仍可以使用鼠标进行操作。");
+                document.getElementById('loading').style.display = 'none';
+                return;
+            }
+
+            const videoElement = document.getElementsByClassName('input_video')[0];
+            
+            // 这里同步修改为 jsd.cdn.zzko.cn 镜像
+            const hands = new Hands({
+                locateFile: (file) => `https://jsd.cdn.zzko.cn/npm/@mediapipe/hands/${file}`
+            });
+            
+            hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.7, minTrackingConfidence: 0.7 });
+            hands.onResults(onHandResults);
+            
+            // 如果摄像头启动失败，可能是权限问题或设备无摄像头，可以增加容错（此处保持原样）
+            const cameraUtils = new Camera(videoElement, {
+                onFrame: async () => { await hands.send({image: videoElement}); },
+                width: 640, height: 480
+            });
+            cameraUtils.start().then(() => {
+                console.log("Camera started");
+                document.getElementById('loading').style.display = 'none';
+            }).catch(e => {
+                console.error("Camera failed:", e);
+                // 即使摄像头失败，也关闭loading允许鼠标操作
+                document.getElementById('loading').style.display = 'none';
+                alert("无法启动摄像头，您可以使用鼠标进行操作。\n提示：请检查浏览器权限。");
+            });
+        }
+
+        function onHandResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handLandmarks = results.multiHandLandmarks[0];
+                analyzeGesture(handLandmarks);
+                updateCursor(handLandmarks);
+                updateScrollControl(handLandmarks);
+                updateDepthUI();
+            } else {
+                handLandmarks = null;
+                gesture = "NONE";
+                if (!isMouseMode) document.getElementById('cursor').style.display = 'none';
+                updateScrollIndicator(0);
+                updateDepthUI();
+            }
+            updateDebugUI();
+        }
+
+        function analyzeGesture(landmarks) {
+            const thumb = landmarks[4];
+            const index = landmarks[8];
+            const wrist = landmarks[0];
+            const middleMCP = landmarks[9];
+            const rawDepth = Math.hypot(middleMCP.x - wrist.x, middleMCP.y - wrist.y);
+            
+            if (smoothDepth === 0) smoothDepth = rawDepth;
+            smoothDepth += (rawDepth - smoothDepth) * CONFIG.depthSmoothing;
+            handDepth = smoothDepth;
+
+            const pinchDist = Math.hypot(thumb.x - index.x, thumb.y - index.y);
+            const isCurled = (idx) => Math.hypot(landmarks[idx].x - wrist.x, landmarks[idx].y - wrist.y) < 0.25;
+            
+            const isIndexStraight = !isCurled(8);
+            const areOthersCurled = isCurled(12) && isCurled(16) && isCurled(20);
+
+            if (pinchDist < 0.05) gesture = "PINCH";
+            else if (isIndexStraight && areOthersCurled) gesture = "POINT";
+            else gesture = "OPEN";
+        }
+
+        function updateDepthUI() {
+            const range = 0.3;
+            const pct = Math.min(Math.max(handDepth / range, 0), 1) * 100;
+            const bar = document.getElementById('depth-bar');
+            const cursor = document.getElementById('depth-cursor');
+            if(bar) bar.style.height = pct + '%';
+            if(cursor) cursor.style.top = (100 - pct) + '%';
+        }
+
+        function updateScrollControl(landmarks) {
+            const marker = document.getElementById('scroll-marker');
+            let offset = 0; 
+            
+            if (handDepth > CONFIG.depthNeutralMax) {
+                // 前推 (Hand bigger): 0.19 -> 0.30
+                offset = (handDepth - CONFIG.depthNeutralMax) / (0.3 - CONFIG.depthNeutralMax); 
+            } else if (handDepth < CONFIG.depthNeutralMin) {
+                // 后拉 (Hand smaller): 0.17 -> 0.135 (Previously 0.1)
+                // 提高下限到 0.135，极大缩短了达到满速所需的物理行程，手感更对称
+                offset = -(CONFIG.depthNeutralMin - handDepth) / (CONFIG.depthNeutralMin - 0.135); 
+            }
+            
+            offset = Math.max(-1, Math.min(1, offset));
+
+            if(marker) {
+                marker.style.left = (50 + offset * 40) + '%';
+                if(offset > 0) marker.style.backgroundColor = '#ff0000'; 
+                else if(offset < 0) marker.style.backgroundColor = '#00ffff'; 
+                else marker.style.backgroundColor = 'gold';
+            }
+
+            const nonlinearOffset = Math.sign(offset) * Math.pow(Math.abs(offset), 1.5);
+
+            if (Math.abs(offset) < 0.05) { 
+                // Deadzone
+            } else {
+                const targetVel = -nonlinearOffset * CONFIG.scrollSpeedMulti; 
+                scrollVelocity += (targetVel - scrollVelocity) * 0.15; 
+            }
+        }
+
+        function updateCursor(landmarks) {
+            let target = landmarks[8]; 
+            if (gesture === "PINCH") target = { x: (landmarks[4].x + landmarks[8].x)/2, y: (landmarks[4].y + landmarks[8].y)/2 };
+            
+            const cursor = document.getElementById('cursor');
+            if(cursor) {
+                cursor.style.display = 'block';
+                cursor.style.left = ((1 - target.x) * 100) + '%';
+                cursor.style.top = (target.y * 100) + '%';
+                
+                cursor.className = "";
+                if (gesture === "PINCH") cursor.classList.add("cursor-lock");
+                else if (gesture === "POINT") cursor.classList.add("cursor-hover");
+                else if (currentState === GAME_STATE.SELECTED && selectedCard?.userData.readyToAsh) cursor.classList.add("cursor-active");
+            }
+            
+            mouse.x = (1 - target.x) * 2 - 1;
+            mouse.y = -target.y * 2 + 1;
+        }
+
+        function updateScrollIndicator(offset) {
+            const marker = document.getElementById('scroll-marker');
+            if(marker) {
+                marker.style.left = '50%';
+                marker.style.backgroundColor = 'gold';
+            }
+        }
+
+        // --- 核心更新：硬限位防抖 + 拉伸 ---
+        function updateGameLogic() {
+            if (currentState === GAME_STATE.LOADING) return;
+
+            const stateEl = document.getElementById('game-state');
+
+            if (currentState === GAME_STATE.SCROLLING) {
+                stateEl.innerText = "浏览中 - 以前推/后拉控制";
+                stateEl.style.color = "#0ff";
+
+                if (gesture === "POINT") {
+                    scrollVelocity *= 0.5; 
+                } else {
+                    scrollVelocity *= CONFIG.scrollFriction; 
+                }
+
+                if (Math.abs(scrollVelocity) < 0.005) scrollVelocity = 0;
+                
+                let nextX = deckGroup.position.x + scrollVelocity;
+                const totalW = (CONFIG.cardWidth + CONFIG.cardGap) * TAROT_DECK.length;
+                const minX = -totalW / 2 + 12; 
+                const maxX = totalW / 2 - 12;
+                
+                // let targetScaleX = 1; // 不需要拉伸变量了
+
+                // 核心防抖逻辑：
+                // 1. 位置硬限位 (Hard Clamp)，绝不越界
+                // 2. 到达边界完全静止，移除拉伸效果
+                
+                if (nextX > maxX) {
+                    deckGroup.position.x = maxX; // 强制锁死
+                    scrollVelocity = 0; // 杀掉速度，防止震荡
+                } else if (nextX < minX) {
+                    deckGroup.position.x = minX; // 强制锁死
+                    scrollVelocity = 0; // 杀掉速度
+                } else {
+                    deckGroup.position.x = nextX;
+                }
+
+                // 强制缩放比例回归到1，消除所有视觉拉伸
+                deckGroup.scale.x = THREE.MathUtils.lerp(deckGroup.scale.x, 1, 0.2);
+
+                raycaster.setFromCamera(mouse, camera);
+                const intersects = raycaster.intersectObjects(allCardMeshes);
+
+                allCardMeshes.forEach(m => {
+                    if (m !== selectedCard) {
+                        m.position.y = THREE.MathUtils.lerp(m.position.y, 0, 0.2);
+                        m.position.z = THREE.MathUtils.lerp(m.position.z, 0, 0.2);
+                        const worldPos = m.getWorldPosition(new THREE.Vector3());
+                        const distToCenter = Math.abs(worldPos.x);
+                        const scale = 1 - Math.min(distToCenter / 25, 0.2);
+                        m.scale.setScalar(scale);
+                    }
+                });
+
+                if (intersects.length > 0) {
+                    hoveredCard = intersects[0].object;
+                    hoveredCard.position.y = 1.5; 
+                    hoveredCard.position.z = 2;
+                    hoveredCard.scale.setScalar(1.15);
+                    
+                    if (gesture === "PINCH") {
+                        selectCard(hoveredCard);
+                    }
+                } else {
+                    hoveredCard = null;
+                }
+            }
+            else if (currentState === GAME_STATE.SELECTED) {
+                // 选中时恢复
+                deckGroup.scale.x = THREE.MathUtils.lerp(deckGroup.scale.x, 1, 0.2);
+
+                if (isAnimating || !selectedCard.userData.readyToAsh) {
+                    stateEl.innerText = "✨ 正在显影... (请等待翻牌)";
+                    stateEl.style.color = "#aaa";
+                } else {
+                    stateEl.innerText = "已就绪 - 张开手掌确认";
+                    stateEl.style.color = "gold";
+                    selectedCard.position.y = Math.sin(clock.getElapsedTime() * 3) * 0.3;
+                }
+
+                if (gesture === "OPEN" && handLandmarks && !isAnimating && selectedCard.userData.readyToAsh) {
+                    confirmAsh();
+                }
+            }
+        }
+
+        function selectCard(card) {
+            if (currentState !== GAME_STATE.SCROLLING) return;
+            
+            currentState = GAME_STATE.SELECTED;
+            selectedCard = card;
+            isAnimating = true; 
+            
+            card.userData.isReversed = Math.random() < 0.5;
+            card.userData.readyToAsh = false;
+            card.userData.isTextureLoaded = false;
+
+            scene.attach(card); 
+
+            new TWEEN.Tween(card.position)
+                .to({ x: 0, y: 0, z: 12 }, 800)
+                .easing(TWEEN.Easing.Cubic.Out)
+                .start();
+
+            new TWEEN.Tween(card.rotation)
+                .to({ x: 0, y: Math.PI, z: 0 }, 500) 
+                .easing(TWEEN.Easing.Cubic.Out)
+                .onComplete(() => {
+                    flipCard(card);
+                })
+                .start();
+
+            new TWEEN.Tween(deckGroup.position).to({ z: -20 }, 1000).start();
+        }
+
+        function flipCard(card) {
+            const data = card.userData.data;
+            const tex = textureCache.get(data.id); 
+
+            if (tex) {
+                card.material[0].map = tex;
+                card.material[0].color.setHex(0xffffff);
+                card.material[0].needsUpdate = true;
+                card.userData.isTextureLoaded = true;
+            } else {
+                const canvas = document.createElement('canvas');
+                canvas.width=256; canvas.height=512;
+                const ctx=canvas.getContext('2d');
+                ctx.fillStyle='#300'; ctx.fillRect(0,0,256,512);
+                ctx.fillStyle='#fc0'; ctx.font='bold 24px Microsoft YaHei'; ctx.textAlign='center';
+                ctx.fillText(data.cn, 128, 256);
+                card.material[0].map = new THREE.CanvasTexture(canvas);
+                card.material[0].color.setHex(0xffffff);
+                card.material[0].needsUpdate = true;
+            }
+
+            document.getElementById('res-name').innerText = data.cn + (card.userData.isReversed ? " (逆)" : " (正)");
+            document.getElementById('result-overlay').style.opacity = 1;
+            
+            const targetZRot = card.userData.isReversed ? Math.PI : 0;
+            
+            new TWEEN.Tween(card.rotation)
+                .to({ y: 0, z: targetZRot }, 800)
+                .easing(TWEEN.Easing.Back.Out) 
+                .onComplete(() => {
+                    card.userData.readyToAsh = true;
+                    isAnimating = false;
+                    
+                    const glowGeo = createRoundedCardGeometry(CONFIG.cardWidth + 0.2, CONFIG.cardHeight + 0.2, CONFIG.cardRadius);
+                    const glowMat = new THREE.MeshBasicMaterial({ color: 0xffd700, transparent: true, opacity: 0.5 });
+                    const glowMesh = new THREE.Mesh(glowGeo, glowMat);
+                    glowMesh.position.z = -0.06;
+                    card.add(glowMesh); 
+                    
+                    document.getElementById('res-meaning').innerText = card.userData.isReversed ? data.rev : data.up;
+                })
+                .start();
+        }
+
+        function confirmAsh() {
+            currentState = GAME_STATE.ASHING;
+            document.getElementById('result-overlay').style.opacity = 0;
+
+            createAshEffect(selectedCard.position);
+            selectedCard.visible = false;
+
+            addHistory(selectedCard.userData.data, selectedCard.userData.isReversed);
+
+            setTimeout(() => {
+                scene.remove(selectedCard);
+                const index = allCardMeshes.indexOf(selectedCard);
+                if (index > -1) {
+                    allCardMeshes.splice(index, 1);
+                }
+
+                if (Array.isArray(selectedCard.material)) {
+                    const frontMat = selectedCard.material[0];
+                    if (frontMat) {
+                        frontMat.dispose(); 
+                    }
+                }
+                
+                selectedCard = null;
+                
+                new TWEEN.Tween(deckGroup.position).to({ z: 0 }, 1000).easing(TWEEN.Easing.Elastic.Out).start();
+                currentState = GAME_STATE.SCROLLING;
+            }, 1000);
+        }
+
+        function createAshEffect(pos) {
+            const count = 3000;
+            const geo = new THREE.BufferGeometry();
+            const positions = [];
+            const velocities = [];
+            for(let i=0; i<count; i++) {
+                positions.push(pos.x + (Math.random()-0.5)*4, pos.y + (Math.random()-0.5)*7, pos.z);
+                velocities.push((Math.random()-0.5)*0.1, Math.random()*0.1 + 0.05, (Math.random()-0.5)*0.1);
+            }
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+            const mat = new THREE.PointsMaterial({ color: 0xffd700, size: 0.15, transparent: true });
+            const pts = new THREE.Points(geo, mat);
+            pts.userData = { vel: velocities, life: 1.0 };
+            scene.add(pts);
+            
+            const animateAsh = () => {
+                if(pts.userData.life <= 0) { scene.remove(pts); geo.dispose(); mat.dispose(); return; }
+                const posArr = pts.geometry.attributes.position.array;
+                const velArr = pts.userData.vel;
+                for(let i=0; i<count; i++) {
+                    posArr[i*3] += velArr[i*3];
+                    posArr[i*3+1] += velArr[i*3+1];
+                    posArr[i*3+2] += velArr[i*3+2];
+                    velArr[i*3] += (Math.random()-0.5)*0.005;
+                }
+                pts.geometry.attributes.position.needsUpdate = true;
+                pts.userData.life -= 0.015;
+                pts.material.opacity = pts.userData.life;
+                requestAnimationFrame(animateAsh);
+            };
+            animateAsh();
+        }
+
+        function addHistory(card, reversed) {
+            const list = document.getElementById('history-panel');
+            const item = document.createElement('div');
+            item.className = 'history-item';
+            
+            item.style.backgroundImage = `url('${card.img}')`;
+            if(reversed) item.style.transform = "rotate(180deg)";
+            
+            // 插入到最前面
+            list.insertBefore(item, list.firstChild);
+        }
+
+        function updateDebugUI() {
+            document.getElementById('gesture-indicator').innerText = gesture + ` (D:${handDepth.toFixed(2)})`;
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            TWEEN.update();
+            updateGameLogic();
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function onMouseMove(e) {
+            if (handLandmarks) return;
+            isMouseMode = true;
+            const mx = (e.clientX / window.innerWidth) * 2 - 1;
+            const my = -(e.clientY / window.innerHeight) * 2 + 1;
+            mouse.set(mx, my);
+            
+            const ratioY = e.clientY / window.innerHeight;
+            const rawDepth = 0.3 - ratioY * 0.25; 
+            
+            if (smoothDepth === 0) smoothDepth = rawDepth;
+            smoothDepth += (rawDepth - smoothDepth) * CONFIG.depthSmoothing;
+            handDepth = smoothDepth;
+
+            if (currentState === GAME_STATE.SCROLLING) {
+                if (isMouseDown) gesture = "PINCH";
+                else gesture = "OPEN"; 
+                updateScrollControl(null); 
+            } else if (currentState === GAME_STATE.SELECTED) {
+                if (isMouseDown) gesture = "OPEN"; 
+            }
+            
+            // 修复: 鼠标模式下需要反转X轴 (1 - x)，因为updateCursor会再次反转 (1 - target.x)
+            // 这样 (1 - (1 - x)) = x，鼠标移动方向就正常了
+            handLandmarks = { 8: { x: 1 - (e.clientX/window.innerWidth), y: ratioY }, 4:{x:0,y:0} }; 
+            
+            updateCursor(handLandmarks);
+            updateDepthUI(); 
+            updateDebugUI();
+        }
+        function onMouseDown() { isMouseDown = true; }
+        function onMouseUp() { isMouseDown = false; }
+
+        // Start everything
+        initDeckData();
+        window.onload = function() {
+            initThree();
+            preloadResources();
+        };
+
+    </script>
+</body>
+</html>
